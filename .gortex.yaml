@@ -1,0 +1,28 @@
+workspace: kokimoto-SF
+project: kokimoto-SF
+guards:
+  rules:
+    - name: packages-must-not-import-apps
+      kind: boundary
+      source: kokimoto-SF/packages/
+      target: kokimoto-SF/apps/
+      severity: error
+      message: "Packages must not import from apps"
+    - name: web-must-not-import-server
+      kind: boundary
+      source: kokimoto-SF/apps/web/
+      target: kokimoto-SF/apps/server/
+      severity: error
+      message: "Web must not import server code directly"
+    - name: contracts-must-not-import-providers
+      kind: boundary
+      source: kokimoto-SF/packages/contracts/
+      target: kokimoto-SF/packages/providers/
+      severity: error
+      message: "Contracts must not import providers"
+    - name: contracts-tests-co-change
+      kind: co-change
+      source: kokimoto-SF/packages/contracts/src/
+      target: kokimoto-SF/packages/contracts/test/
+      severity: warn
+      message: "Contracts source changes should include contract tests"
