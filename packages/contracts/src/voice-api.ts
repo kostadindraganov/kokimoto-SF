@@ -45,7 +45,7 @@ export const VoiceListResponse = z.object({ voices: z.array(VoiceInfo) });
 export type VoiceListResponse = z.infer<typeof VoiceListResponse>;
 
 /** Engines that transcribe on the server: the cloud engines and local Whisper. */
-export const SttEngine = z.enum(["elevenlabs", "openai", "local"]);
+export const SttEngine = z.enum(["elevenlabs", "openai", "9router", "local"]);
 export type SttEngine = z.infer<typeof SttEngine>;
 
 /**
@@ -90,7 +90,7 @@ export type SttResponse = z.infer<typeof SttResponse>;
  * Dictation engines (`settings.voice.dictation.engine`): the browser's speech recognition,
  * a cloud engine through the server, or `local` Whisper running on the CodeDen server.
  */
-export const DictationEngine = z.enum(["browser", "elevenlabs", "openai", "local"]);
+export const DictationEngine = z.enum(["browser", "elevenlabs", "openai", "9router", "local"]);
 export type DictationEngine = z.infer<typeof DictationEngine>;
 
 /**

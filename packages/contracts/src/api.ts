@@ -839,6 +839,7 @@ export type FileWriteRequest = z.infer<typeof FileWriteRequest>;
 export const SecretKey = z.enum([
   "elevenlabs.apiKey",
   "openai.apiKey",
+  "9router.apiKey",
   "gemini.apiKey",
   "anthropic.apiKey",
   /** Fallback GitHub token when `gh auth token` is unavailable (§9). */

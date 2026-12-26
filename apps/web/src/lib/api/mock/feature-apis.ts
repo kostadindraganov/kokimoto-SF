@@ -295,7 +295,13 @@ function mockSecrets(): SecretsApi {
       delay({
         backend: "memory" as const,
         keys: (
-          ["elevenlabs.apiKey", "openai.apiKey", "gemini.apiKey", "anthropic.apiKey"] as const
+          [
+            "elevenlabs.apiKey",
+            "openai.apiKey",
+            "9router.apiKey",
+            "gemini.apiKey",
+            "anthropic.apiKey",
+          ] as const
         ).map((k) => ({ key: k, set: set.has(k) })),
       }),
     async set(k) {

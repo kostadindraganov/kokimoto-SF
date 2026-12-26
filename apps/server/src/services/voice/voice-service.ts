@@ -104,7 +104,9 @@ export class VoiceService {
     const configured = this.deps.settings.get().voice.dictation;
     const engine =
       opts.engine ??
-      (configured.engine === "openai" || configured.engine === "local"
+      (configured.engine === "openai" ||
+      configured.engine === "9router" ||
+      configured.engine === "local"
         ? configured.engine
         : "elevenlabs");
     const language = opts.language ?? configured.language ?? undefined;
@@ -138,10 +140,24 @@ export class VoiceService {
       const body = (await res.json()) as { text?: string; language_code?: string };
       return { text: body.text?.trim() ?? "", language: body.language_code ?? null, engine };
     }
-    const key = await this.key("openai.apiKey", "OpenAI");
-    form.append("model", OPENAI_STT_MODEL);
+    // OpenAI and 9Router share the OpenAI transcription shape; 9Router is a
+    // gateway in front of providers such as AssemblyAI, with its own base
+    // URL, model id and key from Settings (env overrides for deployments).
+    const nineRouter = engine === "9router";
+    const key = nineRouter
+      ? await this.key("9router.apiKey", "9Router")
+      : await this.key("openai.apiKey", "OpenAI");
+    const base = nineRouter
+      ? (process.env.CODEDEN_9ROUTER_BASE_URL ?? configured.nineRouter.baseUrl).replace(/\/+$/, "")
+      : this.openAi;
+    form.append(
+      "model",
+      nineRouter
+        ? (process.env.CODEDEN_9ROUTER_STT_MODEL ?? configured.nineRouter.model)
+        : OPENAI_STT_MODEL,
+    );
     if (language) form.append("language", language);
-    const res = await this.call(`${this.openAi}/v1/audio/transcriptions`, {
+    const res = await this.call(`${base}/v1/audio/transcriptions`, {
       method: "POST",
       headers: { authorization: `Bearer ${key}` },
       body: form,
@@ -151,8 +167,15 @@ export class VoiceService {
     return { text: body.text?.trim() ?? "", language: body.language ?? language ?? null, engine };
   }
 
-  private async key(name: "elevenlabs.apiKey" | "openai.apiKey", label: string): Promise<string> {
-    const value = (await this.deps.secrets.get(name))?.trim();
+  private async key(
+    name: "elevenlabs.apiKey" | "openai.apiKey" | "9router.apiKey",
+    label: string,
+  ): Promise<string> {
+    // Server deployments may supply the 9Router key via CODEDEN_9ROUTER_API_KEY
+    // instead of the OS keychain.
+    const value =
+      (await this.deps.secrets.get(name))?.trim() ||
+      (name === "9router.apiKey" ? process.env.CODEDEN_9ROUTER_API_KEY?.trim() : undefined);
     if (!value) {
       throw new ServiceError(
         409,

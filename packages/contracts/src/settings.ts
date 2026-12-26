@@ -205,6 +205,13 @@ export const Settings = z.object({
               model: WhisperModelId.default("base.en"),
             })
             .prefault({}),
+          /** 9Router: OpenAI-compatible transcription gateway (§11.3). */
+          nineRouter: z
+            .object({
+              baseUrl: z.string().default("https://9router.zebu-bicolor.ts.net"),
+              model: z.string().default("dg/nova-3"),
+            })
+            .prefault({}),
         })
         .prefault({}),
       readAloud: z

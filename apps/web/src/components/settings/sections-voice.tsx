@@ -4,6 +4,7 @@ import { Volume2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -20,7 +21,7 @@ import { LocalWhisperRows } from "./sections-voice-local";
 import { RowSwitch, Segmented, SettingRow, SettingsSection, useSettings } from "./settings-ui";
 import { QuietHoursRow, ShortcutRecorder } from "./voice-controls";
 
-const LANGUAGES = ["auto", "en-US", "en-GB", "en-ZA", "de-DE", "fr-FR", "es-ES", "nl-NL"];
+const LANGUAGES = ["auto", "bg-BG", "en-US", "en-GB", "en-ZA", "de-DE", "fr-FR", "es-ES", "nl-NL"];
 
 /** Browser voices, refreshed when the browser finishes loading them. */
 function useBrowserVoices() {
@@ -67,7 +68,12 @@ export function VoiceSettings() {
           }),
       }),
   });
-  const dictationKey = v.dictation.engine === "openai" ? "openai.apiKey" : "elevenlabs.apiKey";
+  const dictationKey =
+    v.dictation.engine === "openai"
+      ? "openai.apiKey"
+      : v.dictation.engine === "9router"
+        ? "9router.apiKey"
+        : "elevenlabs.apiKey";
   const browserAvailable = browserSttAvailability() === "available";
 
   return (
@@ -100,7 +106,7 @@ export function VoiceSettings() {
             ) : has(dictationKey) ? (
               "Transcribes each phrase through the CodeDen server as you pause, so text appears while you speak."
             ) : (
-              `Add the ${v.dictation.engine === "openai" ? "OpenAI" : "ElevenLabs"} key below to use this engine.`
+              `Add the ${v.dictation.engine === "openai" ? "OpenAI" : v.dictation.engine === "9router" ? "9Router" : "ElevenLabs"} key below to use this engine.`
             )
           }
         >
@@ -122,6 +128,7 @@ export function VoiceSettings() {
               { value: "local", label: "Local (Whisper)" },
               { value: "elevenlabs", label: "ElevenLabs" },
               { value: "openai", label: "OpenAI" },
+              { value: "9router", label: "9Router" },
             ]}
           />
         </SettingRow>
@@ -163,6 +170,7 @@ export function VoiceSettings() {
             }
           />
         </SettingRow>
+        {v.dictation.engine === "9router" && <NineRouterRows />}
         {v.dictation.engine === "openai" && (
           <SettingRow
             label="OpenAI API key"
@@ -291,6 +299,64 @@ export function VoiceSettings() {
           <SecretField secret="elevenlabs.apiKey" label="ElevenLabs key" />
         </SettingRow>
       </SettingsSection>
+    </>
+  );
+}
+
+/** 9Router dictation: gateway base URL, transcription model and API key. */
+function NineRouterRows() {
+  const { settings, update } = useSettings();
+  const cfg = settings.voice.dictation.nineRouter;
+  const [baseUrl, setBaseUrl] = useState(cfg.baseUrl);
+  const [model, setModel] = useState(cfg.model);
+  useEffect(() => setBaseUrl(cfg.baseUrl), [cfg.baseUrl]);
+  useEffect(() => setModel(cfg.model), [cfg.model]);
+  const dirty = baseUrl.trim() !== cfg.baseUrl || model.trim() !== cfg.model;
+  return (
+    <>
+      <SettingRow
+        label="9Router base URL"
+        help="OpenAI-compatible gateway. Transcription goes to /v1/audio/transcriptions on this address."
+      >
+        <Input
+          value={baseUrl}
+          onChange={(e) => setBaseUrl(e.target.value)}
+          aria-label="9Router base URL"
+          className="h-8 w-80 font-mono text-xs"
+        />
+      </SettingRow>
+      <SettingRow
+        label="9Router model"
+        help="Transcription model id in 9Router, for example aai/universal-2 (AssemblyAI) or dg/nova-3 (Deepgram)."
+      >
+        <div className="flex items-center gap-2">
+          <Input
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
+            aria-label="9Router model"
+            className="h-8 w-56 font-mono text-xs"
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!dirty || !baseUrl.trim() || !model.trim()}
+            onClick={() =>
+              update({
+                voice: {
+                  dictation: {
+                    nineRouter: { baseUrl: baseUrl.trim(), model: model.trim() },
+                  },
+                },
+              })
+            }
+          >
+            Save
+          </Button>
+        </div>
+      </SettingRow>
+      <SettingRow label="9Router API key" help="Stored in the OS keychain.">
+        <SecretField secret="9router.apiKey" label="9Router key" />
+      </SettingRow>
     </>
   );
 }
