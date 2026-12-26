@@ -2,6 +2,7 @@ import type {
   ArchivedSessionsPage,
   ArchivedSessionsQueryInit,
   ArchiveSessionResponse,
+  AttachmentUpload,
   BoxAccountRequest,
   BoxAccountResult,
   ClaudeSdkStatus,
@@ -11,6 +12,9 @@ import type {
   ConflictRecord,
   CreateProjectRequest,
   CreateProjectResponse,
+  DenResumeResult,
+  DenSnapshot,
+  DenStopResult,
   DiffResult,
   DiffScope,
   DisconnectGithubResponse,
@@ -18,6 +22,8 @@ import type {
   ExecutionBackendsResponse,
   ForkSessionRequest,
   ForkSessionResponse,
+  FsCreateDirectoryRequest,
+  FsCreateDirectoryResponse,
   FsListResponse,
   GitCommitRequest,
   GitCommitResponse,
@@ -28,6 +34,7 @@ import type {
   HandoffSessionResponse,
   HideProviderHistoryResponse,
   InboxItem,
+  KillSwitchMode,
   LoginCommandResponse,
   LoginToolId,
   Project,
@@ -86,6 +93,7 @@ import type {
 } from "./feature-apis";
 import type { AuthApi, NetworkApi } from "./network-api";
 import type { QueueApi } from "./queue-api";
+import type { TutorialApi } from "./tutorial-api";
 import type { MentionCandidate, OpenTerminalOptions, TerminalChannel } from "./types";
 import type { UpdatesApi } from "./updates-api";
 
@@ -169,6 +177,12 @@ export interface CodeDenClient {
    */
   getToolOutput(sessionId: string, itemId: string): Promise<ToolOutputResponse>;
   sendMessage(sessionId: string, input: UserInputInit, mode: SendMode): Promise<void>;
+  /**
+   * Upload a file attached in the composer, streamed from disk as it is (no base64), before the
+   * message that sends it names it by `uploadId`. Rejects with the server's message past the
+   * `attachments.maxFileMb` limit.
+   */
+  uploadAttachment(file: File): Promise<AttachmentUpload>;
   interrupt(sessionId: string): Promise<void>;
   /**
    * "Compact now": the provider compacts the conversation as a turn of its own
@@ -272,8 +286,16 @@ export interface CodeDenClient {
    */
   archiveProject(projectId: string): Promise<void>;
   readonly automations: AutomationsApi;
+  /** Every factory project's work today, in one answer (`GET /api/den`, §13). */
+  getDen(): Promise<DenSnapshot>;
+  /** Stops every factory project, or only this one (`POST /api/den/stop`, §13). */
+  stopDen(mode: KillSwitchMode, projectId?: string): Promise<DenStopResult>;
+  /** Starts again what the Den's stop stopped, or only this one (`POST /api/den/resume`). */
+  resumeDen(projectId?: string): Promise<DenResumeResult>;
   /** Autonomy modes, the vision, the factory panel and kill switches (§10.1, experimental). */
   readonly factory: FactoryApi;
+  /** The factory tutorial in the Den (§13). */
+  readonly tutorial: TutorialApi;
 
   // Settings.
   updateSettings(patch: SettingsPatch): Promise<Settings>;
@@ -320,6 +342,7 @@ export interface CodeDenClient {
   installClaudeSdk(): Promise<ClaudeSdkStatus>;
   completeSetup(): Promise<void>;
   listDirectory(path: string | null, opts?: { showHidden?: boolean }): Promise<FsListResponse>;
+  createDirectory(input: FsCreateDirectoryRequest): Promise<FsCreateDirectoryResponse>;
 
   // Workbench (§12).
   getDiff(sessionId: string, scope: DiffScope): Promise<DiffResult>;

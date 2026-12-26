@@ -1,15 +1,20 @@
 import {
   ArchivedSessionsPage,
+  AttachmentUpload,
   BoxAccountResult,
   ClaudeSdkStatus,
   CliUpdateStatus,
   CompactSessionResponse,
   CreateProjectResponse,
+  DenResumeResult,
+  DenSnapshot,
+  DenStopResult,
   DiffResult,
   DisconnectGithubResponse,
   DismissInboxResponse,
   ExecutionBackendsResponse,
   ForkSessionResponse,
+  FsCreateDirectoryResponse,
   FsListResponse,
   GitCommitResponse,
   GitPushResponse,
@@ -67,6 +72,7 @@ import { httpAuthApi, httpNetworkApi } from "./network-api";
 import { httpQueueApi } from "./queue-api";
 import { RealtimeSocket } from "./realtime-socket";
 import { openTerminalSocket } from "./terminal-channel";
+import { httpTutorialApi } from "./tutorial-api";
 import type { MentionCandidate } from "./types";
 import { httpUpdatesApi } from "./updates-api";
 
@@ -117,6 +123,10 @@ export function createHttpClient(origin: string, opts: HttpClientOptions = {}): 
       const qs = params.size ? `?${params}` : "";
       return get(`/sessions/${enc(id)}/snapshot${qs}`, (v) => SessionSnapshot.parse(v));
     },
+    getDen: () => get("/den", (v) => DenSnapshot.parse(v)),
+    stopDen: (mode, projectId) =>
+      post("/den/stop", { mode, projectId }, (v) => DenStopResult.parse(v)),
+    resumeDen: (projectId) => post("/den/resume", { projectId }, (v) => DenResumeResult.parse(v)),
     subscribe: (fromSeq, onMessage) => socket.subscribe(fromSeq, onMessage),
     watchSession: (id, fromSeq, onMessage) => socket.watch(id, fromSeq, onMessage),
     onConnectionChange: (listener) => socket.onState(listener),
@@ -140,6 +150,15 @@ export function createHttpClient(origin: string, opts: HttpClientOptions = {}): 
     async sendMessage(id, input, mode) {
       const body: SendMessageRequestInit = { input, whenBusy: whenBusy[mode] };
       await post(`/sessions/${enc(id)}/messages`, body);
+    },
+    async uploadAttachment(file) {
+      const query = new URLSearchParams({ name: file.name || "attachment" });
+      if (file.type) query.set("mediaType", file.type);
+      const res = await http.raw("POST", `/artifacts/uploads?${query}`, {
+        body: file,
+        contentType: "application/octet-stream",
+      });
+      return AttachmentUpload.parse(await res.json());
     },
     async interrupt(id) {
       await post(`/sessions/${enc(id)}/interrupt`);
@@ -209,6 +228,7 @@ export function createHttpClient(origin: string, opts: HttpClientOptions = {}): 
     },
     automations: httpAutomationsApi(http),
     factory: httpFactoryApi(http),
+    tutorial: httpTutorialApi(http),
 
     updateSettings: (patch) => call("PATCH", "/settings", patch, (v) => Settings.parse(v)),
     secrets: httpSecretsApi(http),
@@ -258,6 +278,8 @@ export function createHttpClient(origin: string, opts: HttpClientOptions = {}): 
       const qs = params.size ? `?${params}` : "";
       return get(`/fs/list${qs}`, (v) => FsListResponse.parse(v));
     },
+
+    createDirectory: (input) => post("/fs/mkdir", input, (v) => FsCreateDirectoryResponse.parse(v)),
 
     getDiff: (id, scope) => post(`/sessions/${enc(id)}/diff`, scope, (v) => DiffResult.parse(v)),
     restoreFiles: (id, req) =>

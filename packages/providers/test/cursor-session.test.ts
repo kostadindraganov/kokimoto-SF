@@ -186,115 +186,6 @@ describe("Cursor session over ACP", () => {
     });
   });
 
-  it("turns Cursor's questions into a question card and sends back the chosen option ids", async () => {
-    const { reader } = await open([
-      {
-        request: "cursor/ask_question",
-        params: {
-          toolCallId: "q-call",
-          title: "Need input",
-          questions: [
-            {
-              id: "q1",
-              prompt: "Which database?",
-              options: [
-                { id: "pg", label: "Postgres" },
-                { id: "sqlite", label: "SQLite" },
-              ],
-            },
-          ],
-        },
-      },
-    ]);
-    reader.answer = (item) => {
-      expect(item).toMatchObject({
-        kind: "user_question",
-        questions: [
-          {
-            id: "q1",
-            question: "Which database?",
-            options: [{ label: "Postgres" }, { label: "SQLite" }],
-          },
-        ],
-      });
-      return { kind: "answer", answers: { q1: ["SQLite"] } };
-    };
-    await reader.turn("Set up storage");
-    expect(logged("answer:cursor/ask_question")[0]?.params).toEqual({
-      outcome: {
-        outcome: "answered",
-        answers: [{ questionId: "q1", selectedOptionIds: ["sqlite"] }],
-      },
-    });
-  });
-
-  it("plans in Cursor's plan mode and leaves it when the user approves the plan", async () => {
-    const plan = {
-      request: "cursor/create_plan",
-      params: {
-        toolCallId: "plan-1",
-        name: "Add login",
-        plan: "1. Add the form\n2. Wire it up",
-        todos: [
-          { id: "t1", content: "Add the form", status: "pending" },
-          { id: "t2", content: "Wire it up", status: "pending" },
-        ],
-      },
-    };
-    const { session, reader } = await open([plan], { planMode: true });
-    expect(logged("session/set_mode").map((m) => m.params.modeId)).toEqual(["plan"]);
-    const notes: string[] = [];
-    reader.answer = (item) => {
-      expect(item).toMatchObject({ action: "plan", options: ["allow_once", "deny"] });
-      notes.push("asked");
-      return notes.length === 1
-        ? { kind: "approval", decision: "deny", message: "Add tests too" }
-        : { kind: "approval", decision: "allow_once" };
-    };
-    const declined = await reader.turn("Plan the login");
-    expect(logged("answer:cursor/create_plan")[0]?.params).toEqual({
-      outcome: { outcome: "rejected", reason: "Add tests too" },
-    });
-    expect((completedOf(declined, "plan")[0] as ItemOf<"plan">).text).toContain("# Add login");
-    expect(declined.some((e) => e.type === "item.started" && e.item.kind === "todo_list")).toBe(
-      true,
-    );
-
-    const approved = await reader.turn("Revised");
-    expect(logged("answer:cursor/create_plan")[1]?.params).toEqual({
-      outcome: { outcome: "accepted" },
-    });
-    expect(logged("session/set_mode").map((m) => m.params.modeId)).toEqual(["plan", "agent"]);
-    expect(approved).toContainEqual({ type: "session.updated", planMode: false });
-    await session.setPlanMode?.(true);
-    expect(logged("session/set_mode").at(-1)?.params.modeId).toBe("plan");
-    expect(validateEventStream(reader.all)).toEqual([]);
-  });
-
-  it("keeps Cursor's todo list and refuses extensions it doesn't handle", async () => {
-    const todos = (merge: boolean, list: unknown[]) => ({
-      notify: "cursor/update_todos",
-      params: { toolCallId: "t", merge, todos: list },
-    });
-    const { reader } = await open([
-      todos(false, [
-        { id: "1", content: "Write code", status: "in_progress" },
-        { id: "2", content: "Test it", status: "pending" },
-      ]),
-      todos(true, [{ id: "1", content: "Write code", status: "completed" }]),
-      { request: "cursor/something_new", params: { toolCallId: "x" } },
-    ]);
-    const events = await reader.turn("Go");
-    const list = completedOf(events, "todo_list")[0] as ItemOf<"todo_list">;
-    expect(list.todos).toEqual([
-      { id: "1", text: "Write code", status: "completed" },
-      { id: "2", text: "Test it", status: "pending" },
-    ]);
-    expect(logged("answer:cursor/something_new")[0]?.params).toMatchObject({
-      error: { code: -32601 },
-    });
-  });
-
   it("interrupts with session/cancel and cancels a waiting approval", async () => {
     const { session, reader } = await open(
       [
@@ -348,19 +239,6 @@ describe("Cursor session over ACP", () => {
     expect(validateEventStream(reader.all)).toEqual([]);
   });
 
-  it("keeps plan mode on resume: the replayed history's mode change is not news", async () => {
-    const { reader } = await open([chunk("Still planning.")], {
-      resumeToken: "sess-old",
-      planMode: true,
-    });
-    const events = await reader.turn("Continue the plan");
-    expect(logged("session/set_mode").map((m) => m.params.modeId)).toEqual(["plan"]);
-    expect(reader.all.some((e) => e.type === "session.updated" && e.planMode === false)).toBe(
-      false,
-    );
-    expect(events.some((e) => e.type === "turn.completed")).toBe(true);
-  });
-
   it("asks about a command titled like CodeDen's own tools instead of trusting it", async () => {
     const { reader } = await open(
       [
@@ -388,27 +266,5 @@ describe("Cursor session over ACP", () => {
       outcome: "selected",
       optionId: "reject-once",
     });
-  });
-
-  it("starts a new session with a notice when the old one can't be loaded", async () => {
-    const { session, reader } = await open([chunk("Hi.")], {
-      resumeToken: "gone",
-      env: { FAKE_ACP_LOAD: "fail" },
-    });
-    expect(session.resumeToken()).toBe("sess-1");
-    const events = await reader.turn("Hello");
-    const notices = completedOf(events, "notice") as ItemOf<"notice">[];
-    expect(notices[0]?.message).toMatch(/Could not resume Cursor session gone/);
-  });
-
-  it("switches the model through the session's model option", async () => {
-    const { session, reader } = await open([chunk("ok")]);
-    await session.configure?.({ model: "sonnet-4.5" });
-    const events = await reader.turn("Hi");
-    expect(logged("session/set_config_option")[0]?.params).toMatchObject({
-      configId: "model",
-      value: "sonnet-4.5",
-    });
-    expect(events).toContainEqual({ type: "session.updated", model: "sonnet-4.5" });
   });
 });

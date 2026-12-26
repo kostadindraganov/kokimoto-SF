@@ -3,6 +3,7 @@ import {
   devServerOf,
   ProjectConfigFile,
   RUNNER_PROTOCOL_VERSION,
+  RunnerAgents,
   RunnerCommand,
   RunnerCommandResults,
   RunnerLock,
@@ -280,6 +281,8 @@ describe("runner protocol", () => {
       { name: "git.push", cwd: "/repo", setUpstream: true },
       { name: "checkpoint.list", cwd: "/repo", sessionId: "s1" },
       { name: "checkpoint.list", cwd: "/repo", sessionId: "s1", settled: true },
+      { name: "session.stop", sessionId: "s1" },
+      { name: "session.stop", sessionId: "s1", force: true },
       { name: "provider.fork", providerId: "claude", resumeToken: "claude-1", cwd: "/repo" },
       {
         name: "provider.fork",
@@ -360,6 +363,17 @@ describe("runner protocol", () => {
     ).toBe(false);
     roundTrip(RunnerCommandResults["workspace.remove"], { removed: true, discardedChanges: true });
     roundTrip(RunnerCommandResults["workspace.remove"], { removed: true });
+    const tip = "a".repeat(40);
+    roundTrip(RunnerCommandResults["workspace.inspect"], {
+      blocker: null,
+      changes: false,
+      bytes: 0,
+      singleLinkBytes: 0,
+      head: tip,
+      branch: "codeden/demo",
+      missing: true,
+      recovery: { head: tip, branch: "codeden/demo" },
+    });
     roundTrip(RunnerCommandResults["workspace.prepare"], {
       cwd: "/wt/demo/s1",
       branch: "codeden/demo",
@@ -429,5 +443,12 @@ describe("runner protocol", () => {
       startedAt: ts,
     });
     expect(RunnerLock.safeParse({ pid: 1, port: 0 }).success).toBe(false);
+    roundTrip(RunnerAgents, [
+      {
+        cwd: "/home/ada/.codeden/wt/demo/ab12",
+        isInWorktree: true,
+        processes: [{ pid: 4242, startedAt: 1_798_000_000_000, behind: "app-server" }],
+      },
+    ]);
   });
 });

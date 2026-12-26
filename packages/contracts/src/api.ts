@@ -178,6 +178,11 @@ export const StartSessionRequest = z.object({
   effort: ReasoningEffort.optional(),
   /** Explicit speed on a model that offers speed selection. */
   speed: ModelSpeed.nullable().optional(),
+  /**
+   * A model or effort left out is the provider's own default, not the one Settings has for the
+   * role: another job's choice was made for this session (a factory's reviewer, say).
+   */
+  providerDefaults: z.boolean().optional(),
   autonomy: AutonomyLevel.optional(),
   /**
    * Start in plan mode: the agent explores and proposes a plan, and implements only once the
@@ -764,6 +769,31 @@ export const FsListResponse = z.object({
   truncated: z.boolean(),
 });
 export type FsListResponse = z.infer<typeof FsListResponse>;
+
+/** A single new directory in an existing parent, portable across supported platforms. */
+export const FolderName = z
+  .string()
+  .min(1)
+  .max(255)
+  .refine(
+    (name) =>
+      name === name.trim() &&
+      !name.endsWith(".") &&
+      !/[<>:"/\\|?*]/.test(name) &&
+      !Array.from(name).some((c) => c.charCodeAt(0) < 32) &&
+      !/^(?:\.git|con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name),
+    "Enter a valid folder name, not a path or a reserved name",
+  );
+
+/** `POST /api/fs/mkdir`: create exactly one directory, without overwriting anything. */
+export const FsCreateDirectoryRequest = z.object({
+  parent: z.string().min(1),
+  name: FolderName,
+});
+export type FsCreateDirectoryRequest = z.infer<typeof FsCreateDirectoryRequest>;
+
+export const FsCreateDirectoryResponse = z.object({ path: z.string() });
+export type FsCreateDirectoryResponse = z.infer<typeof FsCreateDirectoryResponse>;
 
 /** Roots the config-file API may touch (§12.4): a project checkout or a provider's home. */
 export const FileRoot = z.enum(["project", "claude", "codex"]);

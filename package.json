@@ -4,12 +4,12 @@
   "type": "module",
   "packageManager": "pnpm@10.12.1",
   "engines": {
-    "node": ">=24"
+    "node": ">=24.5.0"
   },
   "scripts": {
     "dev": "pnpm --parallel --filter @codeden/server --filter @codeden/web run dev",
     "build": "pnpm -r --filter=!codeden-monorepo run build",
-    "typecheck": "pnpm -r run typecheck",
+    "typecheck": "pnpm -r --no-sort --workspace-concurrency=4 run typecheck",
     "lint": "biome check .",
     "format": "biome check --write .",
     "test": "vitest run",

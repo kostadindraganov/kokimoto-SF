@@ -11,6 +11,7 @@ import { AcpSession } from "../acp/session";
 import type { ProviderAdapter, ProviderSession, RefreshModelsOptions } from "../adapter";
 import { executableFingerprint, ModelFreshness } from "../freshness";
 import { ModelCatalog } from "../models";
+import type { AgentProcesses } from "../util/agent-process";
 import type { ResolvedCommand } from "../util/exec";
 import type { LocateOptions } from "../util/locate";
 import { cursorAllowListNotice } from "./allow-list";
@@ -36,7 +37,8 @@ export const CURSOR_AGENT: AcpAgentSpec = {
 /**
  * Honest flags (Principle 5). Approvals and the read-only level go through Cursor's permission
  * requests, decided by CodeDen's policy for every call (so autonomy changes apply live), and
- * read-only sessions also run in Cursor's read-only `ask` mode. Plan mode is Cursor's `plan`
+ * agent sessions at the read-only level also run in Cursor's read-only `ask` mode (read-only
+ * roles don't: it keeps the model from calling CodeDen's tools). Plan mode is Cursor's `plan`
  * mode with its plan approval; questions are Cursor's question requests; resume is
  * `session/load`. Not wired up: steering (ACP has no way to add input to a running prompt),
  * rollback, fork and reasoning effort (Cursor lists each effort as its own model). Images, MCP
@@ -158,7 +160,7 @@ export class CursorAdapter implements ProviderAdapter {
     await this.probe(exe).catch(() => undefined);
   }
 
-  async openSession(opts: SessionOptions): Promise<ProviderSession> {
+  async openSession(opts: SessionOptions, processes?: AgentProcesses): Promise<ProviderSession> {
     const executable = await this.executable();
     if (!executable) {
       throw new Error(
@@ -168,6 +170,7 @@ export class CursorAdapter implements ProviderAdapter {
     const session = new AcpSession(opts, {
       executable,
       spec: CURSOR_AGENT,
+      ...(processes ? { processes } : {}),
       onSetup: (setup, info) => this.onSetup(setup, info, executable),
       ...(this.options.startTimeoutMs ? { startTimeoutMs: this.options.startTimeoutMs } : {}),
       ...(this.options.interruptTimeoutMs

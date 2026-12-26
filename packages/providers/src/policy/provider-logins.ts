@@ -13,7 +13,8 @@ import { WILDCARD, wildcardPattern } from "./wildcard";
  * Cursor CLI's and the GitHub CLI's OAuth tokens and keys, kept as plain files in the user's
  * home. An agent that reads or copies one can take over the account, so reading, copying,
  * moving, archiving or searching one (or the folder that holds it) asks at every level, Full
- * included. Writing one already asks as a write outside the worktree. Their settings (Codex's
+ * included. Writing or deleting one, or anything in their folders, asks at every level too
+ * (`outsideGuards`, Unrestricted included). Their settings (Codex's
  * `config.toml`, Claude's `settings.json`, ...) stay readable.
  *
  * Names alone are in `./login-names` (what `isSecretPath` knows). Here the session's home and
@@ -115,6 +116,32 @@ export function isProviderLoginFile(
   return touchesProviderLogin(file, { cwd: path.dirname(file), home, env });
 }
 
+/**
+ * `isProviderLoginFile` for many files: the login folders are worked out once, then each file is
+ * compared by its text. Takes absolute paths and gives the same answers.
+ */
+export function providerLoginCheck(
+  home: string = os.homedir(),
+  env: Env = process.env,
+): (file: string) => boolean {
+  const ctx: PathContext = { cwd: home, home, env };
+  const p = pathApi(ctx);
+  const fold = (value: string) => (isWin(ctx) ? value.toLowerCase() : value);
+  const folders = providerLoginFolders(ctx);
+  const known = new Set(folders.map((folder) => fold(p.resolve(folder))));
+  return (file) => {
+    const value = file.trim().replace(/^["']|["']$/g, "");
+    if (!value) return false;
+    const abs = p.resolve(value);
+    if (isLoginFileName(slashes(value)) || isLoginFileName(slashes(abs))) return true;
+    if (WILDCARD.test(value)) return wildcardReaches(abs, folders, ctx);
+    if (known.has(fold(abs))) return true;
+    return (
+      isLoginInProviderFolder(p.basename(abs).toLowerCase()) && known.has(fold(p.dirname(abs)))
+    );
+  };
+}
+
 /** `/`-separated, for name and wildcard checks. */
 const slashes = (value: string) => value.replace(/\\/g, "/");
 
@@ -160,7 +187,7 @@ function wildcardReaches(abs: string, folders: string[], ctx: PathContext): bool
 
 /**
  * Commands that move into, create or delete a folder or file: none reads what is in it. Deleting
- * a login asks as a delete outside the worktree, at every level.
+ * a login asks at every level as a delete outside the worktree (`outsideGuards`).
  */
 const NO_READ = new Set([
   "cd",

@@ -20,11 +20,13 @@ import type {
   BrowserViewportSize,
   CreateGithubIssueRequest,
   DevServersResponse,
+  GithubCommentResponse,
   GithubConnection,
   GithubIssue,
   GithubIssueDetails,
   GithubIssuesResponse,
   GithubListQuery,
+  GithubPr,
   GithubPrDetails,
   GithubPrDiff,
   GithubPrsResponse,
@@ -54,6 +56,7 @@ import type {
   SecretsStatus,
   Session,
   SessionGithubResponse,
+  SetIssueStateRequest,
   SkillSwitchDiff,
   SkillSwitchRequest,
   SkillSwitchResponse,
@@ -63,6 +66,7 @@ import type {
   TriageIssueRequest,
   TriageIssueResult,
   TtsRequest,
+  UndoLocalChangeResponse,
   UserInputInit,
   VoiceListResponse,
   WhisperModelId,
@@ -208,12 +212,16 @@ export type OrchestrationRole = "orchestrator" | "pm";
 export interface OrchestrationApi {
   /** Create the role session if it does not exist yet (the PM needs `projectId`). */
   ensure(role: OrchestrationRole, projectId: string | null): Promise<Session | null>;
-  /** Send to the orchestrator or a project's PM; creates the session on first use. */
+  /**
+   * Send to the orchestrator or a project's PM; creates the session on first use. `about`: the
+   * project the person has open in the Den, which the orchestrator is told.
+   */
   send(
     role: OrchestrationRole,
     projectId: string | null,
     input: UserInputInit,
     whenBusy?: "queue" | "steer" | "reject",
+    about?: string,
   ): Promise<RoleMessageResponse>;
   /**
    * "Start fresh": archive the role session `sessionId` (read-only, kept) and start a new one on
@@ -250,6 +258,14 @@ export interface GithubApi {
     projectId: string,
     req: Pick<CreateGithubIssueRequest, "title"> & Partial<CreateGithubIssueRequest>,
   ): Promise<GithubIssue>;
+  /** Comment on an issue or pull request, as the user. */
+  comment(projectId: string, number: number, body: string): Promise<GithubCommentResponse>;
+  /** Close or reopen an issue that CodeDen keeps itself (§9, Local projects). */
+  setIssueState(projectId: string, number: number, req: SetIssueStateRequest): Promise<GithubIssue>;
+  /** Close a pull request that CodeDen keeps itself, without merging it. */
+  closePr(prId: string): Promise<GithubPr>;
+  /** Undo a merged pull request that CodeDen keeps itself, with a commit of its own. */
+  undo(prId: string): Promise<UndoLocalChangeResponse>;
   /** `prId` is `<projectId>:<number>` (`githubPrId`). */
   pr(prId: string): Promise<GithubPrDetails>;
   /** Every changed file of a PR with its patch, at the PR's current head. */

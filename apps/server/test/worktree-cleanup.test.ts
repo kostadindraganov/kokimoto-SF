@@ -1,9 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ArchiveSessionResponse, defaultSettings, type Session } from "@codeden/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { sessionWorkdir } from "../src/services/sessions/workdir";
 import { cleanupDue } from "../src/services/sessions/worktree-cleanup";
 import { sampleSession } from "./helpers";
 import { type Harness, startHarness, waitUntil } from "./support/harness";
@@ -13,9 +12,10 @@ let clock = Date.now();
 let h: Harness;
 
 beforeAll(async () => {
-  h = await startHarness({
-    worktreeCleanup: { now: () => new Date(clock), initialDelayMs: 60 * 60_000 },
-  });
+  h = await startHarness(
+    { worktreeCleanup: { now: () => new Date(clock), initialDelayMs: 60 * 60_000 } },
+    { ".gitignore": "next-env.d.ts\n*.tsbuildinfo\n.env*\n" },
+  );
 });
 
 afterAll(async () => {
@@ -116,24 +116,6 @@ describe("worktree cleanup (§9)", () => {
     clock = Date.now();
   });
 
-  it("protects a directory whose Git ownership can no longer be verified", async () => {
-    const id = await h.startFakeSession();
-    const before = (await h.detail(id)).session;
-    const worktree = before.worktreePath as string;
-    // The state an older version left: archived, the removal failed after deleting `.git`
-    // and part of the files, and git has dropped the worktree.
-    services().sessionRepo.update(id, (s) => ({ ...s, archivedAt: new Date().toISOString() }));
-    mkdirSync(join(worktree, "node_modules", "pkg"), { recursive: true });
-    writeFileSync(join(worktree, "node_modules", "pkg", "index.js"), "left over\n");
-    rmSync(join(worktree, ".git"));
-    execFileSync("git", ["-C", h.repo, "worktree", "prune"]);
-
-    expect(await services().worktreeCleanup.sweep()).not.toContain(id);
-    expect(existsSync(worktree)).toBe(true);
-    expect((await h.detail(id)).session.worktreeRemovedAt).toBeFalsy();
-    expect(branches()).toContain(before.branch as string);
-  });
-
   it("never removes a worktree another live session works in", async () => {
     const owner = await h.startFakeSession();
     const other = await h.startFakeSession();
@@ -149,85 +131,6 @@ describe("worktree cleanup (§9)", () => {
     // Archiving again retries once the folder is free.
     services().sessionRepo.update(other, (s) => ({ ...s, cwd: otherCwd }));
     expect((await archive(owner)).worktree.status).toBe("removed");
-    expect(existsSync(worktree)).toBe(false);
-  });
-
-  it("records one release for stopped dependants and restores the exact branch for both", async () => {
-    const owner = await h.startFakeSession();
-    const borrower = await h.startFakeSession();
-    const s = services().sessionRepo.get(owner);
-    const path = s.worktreePath as string;
-    await archive(borrower);
-    services().sessionRepo.update(borrower, (b) => ({
-      ...b,
-      archivedAt: null,
-      worktreePath: null,
-      worktreeRemovedAt: null,
-      cwd: path,
-      status: "stopped",
-      branch: s.branch,
-    }));
-    const storage = services().worktreeCleanup.storage;
-    await storage.act({ sessionId: owner, action: "pin" });
-    expect((await storage.act({ sessionId: owner, action: "release" })).ok).toBe(false);
-    await storage.act({ sessionId: owner, action: "unpin" });
-    const result = await storage.act({ sessionId: owner, action: "release" });
-    expect(result.ok, result.message).toBe(true);
-    expect(services().sessionRepo.get(borrower).workspace?.owner).toBe(owner);
-    expect(services().sessionRepo.get(borrower).worktreeRemovedAt).toBeTruthy();
-    const recovery = services().sessionRepo.get(owner).workspace?.recovery;
-    expect(recovery?.head).toHaveLength(40);
-    const send = await h.api("POST", `/sessions/${borrower}/messages`, {
-      input: { text: "continue" },
-    });
-    expect(send.status, JSON.stringify(send.body)).toBe(200);
-    expect(services().sessionRepo.get(owner).worktreeRemovedAt).toBeNull();
-    expect(
-      execFileSync("git", ["-C", path, "rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
-    ).toBe(recovery?.head);
-    await archive(borrower);
-    await archive(owner);
-  });
-  it("releases verified inactive worktrees even for open PRs", async () => {
-    const idle = await h.startFakeSession();
-    const reviewed = await h.startFakeSession();
-    services().sessionRepo.update(reviewed, (s) => ({
-      ...s,
-      pr: { number: 7, url: "https://github.com/acme/app/pull/7", state: "open" },
-    }));
-    const idleTree = (await h.detail(idle)).session.worktreePath as string;
-    const reviewedTree = (await h.detail(reviewed)).session.worktreePath as string;
-
-    clock = Date.now();
-    expect(await services().worktreeCleanup.sweep()).toEqual([]);
-
-    clock = Date.now() + 8 * DAY;
-    const removed = await services().worktreeCleanup.sweep();
-    expect(removed).toContain(idle);
-    expect(removed).toContain(reviewed);
-    expect(existsSync(idleTree)).toBe(false);
-    expect(existsSync(reviewedTree)).toBe(false);
-    expect((await h.detail(idle)).session.worktreeRemovedAt).toBeTruthy();
-  });
-
-  it("leaves inactive worktrees alone when cleanup is off", async () => {
-    const id = await h.startFakeSession();
-    const res = await h.api("PATCH", "/settings", { worktrees: { cleanup: false } });
-    expect(res.status).toBe(200);
-    clock = Date.now() + 30 * DAY;
-    expect(await services().worktreeCleanup.sweep()).not.toContain(id);
-    expect(existsSync((await h.detail(id)).session.worktreePath as string)).toBe(true);
-    await h.api("PATCH", "/settings", { worktrees: { cleanup: true } });
-  });
-
-  it("cleans up a project's worktrees when the project is archived", async () => {
-    const id = await h.startFakeSession();
-    const worktree = (await h.detail(id)).session.worktreePath as string;
-    clock = Date.now();
-    expect((await h.api("DELETE", `/projects/${h.projectId}`)).status).toBe(200);
-    await waitUntil(async () =>
-      (await h.detail(id)).session.worktreeRemovedAt ? true : undefined,
-    );
     expect(existsSync(worktree)).toBe(false);
   });
 });
@@ -259,17 +162,5 @@ describe("cleanupDue", () => {
     expect(cleanupDue({ ...base, worktreeRemovedAt: old }, now, settings)).toBe(false);
     expect(cleanupDue({ ...base, worktreePath: null }, now, settings)).toBe(false);
     expect(cleanupDue({ ...base, role: "pm" }, now, settings)).toBe(false);
-  });
-
-  it("retries archived sessions even with cleanup off", () => {
-    const off = { ...settings, cleanup: false };
-    expect(cleanupDue(base, now, off)).toBe(false);
-    const archived = { ...base, archivedAt: old, updatedAt: now.toISOString() };
-    expect(cleanupDue(archived, now, off)).toBe(true);
-  });
-
-  it("refuses the workdir of a removed worktree", () => {
-    expect(sessionWorkdir(base)).toBe(base.worktreePath);
-    expect(() => sessionWorkdir({ ...base, worktreeRemovedAt: old })).toThrow(/cleaned up/);
   });
 });

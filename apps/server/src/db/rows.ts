@@ -57,6 +57,7 @@ export function projectToRow(p: Project): ProjectRow {
     pinned: p.pinned,
     sortOrder: p.sortOrder,
     github: p.kind === "github" ? p.github : null,
+    pendingGithub: p.kind === "local" ? (p.pendingGithub ?? null) : null,
     remoteWarning: p.remoteWarning ?? null,
     createdAt: p.createdAt,
     updatedAt: p.updatedAt,
@@ -65,12 +66,13 @@ export function projectToRow(p: Project): ProjectRow {
 }
 
 export function rowToProject(r: ProjectRow): Project {
-  const { github, factoryLimits, remoteWarning, executionBackend, ...rest } = r;
+  const { github, pendingGithub, factoryLimits, remoteWarning, executionBackend, ...rest } = r;
   return Project.parse({
     ...rest,
     execution: { backend: executionBackend },
     factoryLimits: factoryLimits ?? undefined,
     ...(r.kind === "github" ? { github } : {}),
+    ...(r.kind === "local" && pendingGithub ? { pendingGithub } : {}),
     ...(remoteWarning ? { remoteWarning } : {}),
   });
 }
@@ -114,13 +116,25 @@ export function automationToRow(a: Automation): AutomationRow {
   };
 }
 
+/** Automations may no longer ask for Unrestricted (#695): a level stored with it reads as Full. */
+const atMostFull = (level: unknown) => (level === "unrestricted" ? "full" : level);
+
+function storedAction(action: AutomationRow["action"]): unknown {
+  const a = action as { autonomy?: unknown; policy?: { autonomy?: unknown } };
+  if (a.autonomy === "unrestricted") return { ...a, autonomy: "full" };
+  if (a.policy?.autonomy === "unrestricted")
+    return { ...a, policy: { ...a.policy, autonomy: "full" } };
+  return a;
+}
+
 export function rowToAutomation(r: AutomationRow): Automation {
-  const { workKey, createdBy, approvedAutonomy, ...rest } = r;
+  const { workKey, createdBy, approvedAutonomy, action, ...rest } = r;
   return Automation.parse({
     ...rest,
+    action: storedAction(action),
     ...(workKey === null ? {} : { workKey }),
     ...(createdBy === null ? {} : { createdBy }),
-    ...(approvedAutonomy === null ? {} : { approvedAutonomy }),
+    ...(approvedAutonomy === null ? {} : { approvedAutonomy: atMostFull(approvedAutonomy) }),
   });
 }
 

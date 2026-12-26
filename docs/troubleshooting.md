@@ -60,9 +60,9 @@ If it's a stale CodeDen, `codeden stop` then start again.
 
 The browser doesn't have the install token cookie, for example after clearing cookies, using another browser, or changing the port. Run `codeden` again: it prints and opens an authenticated link, even when CodeDen is already running.
 
-### "CodeDen needs Node.js 24 or newer"
+### "CodeDen needs Node.js 24.5.0 or newer"
 
-Install Node.js 24 or later from <https://nodejs.org>, or with your version manager (`nvm install 24`, `fnm install 24`, `volta install node@24`). Check with `node --version` in the same terminal you run `npx codeden` from.
+Install Node.js 24.5.0 or later from <https://nodejs.org>, or with your version manager (`nvm install 24`, `fnm install 24`, `volta install node@24` install the newest 24.x). Check with `node --version` in the same terminal you run `npx codeden` from. Node.js 24.0 to 24.4 are refused because their TLS has no hybrid post-quantum key exchange.
 
 ### Claude Code, Codex or OpenCode is installed but broken
 
@@ -227,7 +227,7 @@ CodeDen uses an installed **Microsoft Edge** or **Google Chrome**. Install one, 
 
 ### A session keeps asking after I changed the project's permissions
 
-The project's **Permissions** (its Settings tab) and **Settings → Autonomy** are defaults for sessions you start afterwards. A session that exists keeps the level it was created with, also after you stop and resume it; a fork or a hand-off takes its source's. Open the session and change **Permissions** under its message box, or use **Apply to open sessions** in the project's Settings tab, under **Permissions**, to move every open session listed there to the project's level (it asks first when that raises a session's level). Either applies from the agent's next tool call (Codex: its next turn). The session's level is also shown in its **Details** panel.
+The project's **Permissions** (its Settings tab) and **Settings → Permissions** are defaults for sessions you start afterwards. A session that exists keeps the level it was created with, also after you stop and resume it; a fork or a hand-off takes its source's. Open the session and change **Permissions** under its message box, or use **Apply to open sessions** in the project's Settings tab, under **Permissions**, to move every open session listed there to the project's level (it asks first when that raises a session's level). Either applies from the agent's next tool call (Codex: its next turn). The session's level is also shown in its **Details** panel.
 
 Under **Supervised** every command asks, also ones that only read; that is what the level means. The project's autonomy mode (Manual, Assisted, the factory modes) doesn't change which commands ask. See [Security → Permissions](security.md#permissions).
 

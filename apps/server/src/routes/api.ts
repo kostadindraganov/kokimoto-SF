@@ -10,7 +10,8 @@ import {
   summarizeActivity,
 } from "@codeden/contracts";
 import { eq, inArray } from "drizzle-orm";
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { rowToAutomation } from "../db/rows";
 import { automations, inboxItems, sessions } from "../db/schema";
 import { isRemoteRequest } from "../security";
@@ -21,6 +22,7 @@ import { sessionSnapshot } from "../services/sessions/snapshot";
 import { agentConfigRoutes, sessionAgentConfigRoutes } from "./agent-config";
 import { automationRoutes, projectAutomationRoutes } from "./automations";
 import { browserRoutes, sessionBrowserRoutes } from "./browser";
+import { denRoutes } from "./den";
 import { executionRoutes } from "./execution";
 import { factoryRoutes, projectFactoryRoutes } from "./factory";
 import { githubRoutes, projectGithubRoutes, prRoutes, sessionGithubRoutes } from "./github";
@@ -35,11 +37,37 @@ import { sessionFileRoutes } from "./session-files";
 import { sessionRoutes } from "./sessions";
 import { artifactRoutes, fileRoutes, providerRoutes, secretRoutes, setupRoutes } from "./system";
 import { systemUsageRoutes } from "./system-usage";
+import { tutorialRoutes } from "./tutorial";
 import { updateRoutes } from "./updates";
 import { usageRoutes } from "./usage";
 import { errorResponse, queryOf } from "./validate";
 import { speechRoutes, voiceRoutes } from "./voice";
 import { utilityRoutes, workbenchRoutes } from "./workbench";
+
+/**
+ * Largest JSON request body: room for a message with a few inline attachments (each at most
+ * `MAX_ATTACHMENT_BYTES`, a third more as base64). Files attached in the app don't count: they
+ * are uploaded on their own, streamed to disk (`POST /api/artifacts/uploads`).
+ */
+export const MAX_JSON_BODY_BYTES = 64 * 1024 * 1024;
+
+const jsonLimit = bodyLimit({
+  maxSize: MAX_JSON_BODY_BYTES,
+  onError: (c) =>
+    c.json(
+      {
+        error: {
+          code: "request_too_large",
+          message: "The request is larger than 64 MB; attach large files instead of inlining them",
+        },
+      },
+      413,
+    ),
+});
+
+/** `jsonLimit` on JSON bodies; other bodies (uploads, audio) have limits of their own. */
+const limitJsonBodies: MiddlewareHandler = (c, next) =>
+  c.req.header("content-type")?.toLowerCase().includes("json") ? jsonLimit(c, next) : next();
 
 export interface ApiContext {
   services: AppServices;
@@ -63,6 +91,7 @@ export function createApi(ctx: ApiContext) {
   return (
     new Hono()
       .onError((error, c) => errorResponse(error, c, ctx.log))
+      .use(limitJsonBodies)
       .get("/health", (c) => {
         const body: HealthResponse = {
           ok: true,
@@ -83,6 +112,8 @@ export function createApi(ctx: ApiContext) {
       .route("/projects", projectGithubRoutes(s))
       .route("/projects", projectFactoryRoutes(s))
       .route("/factory", factoryRoutes(s))
+      .route("/den", denRoutes(s))
+      .route("/tutorial", tutorialRoutes(s))
       .route("/prs", prRoutes(s))
       .route("/github", githubRoutes(s))
       .route("/sessions", sessionGithubRoutes(s))
