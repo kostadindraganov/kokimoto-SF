@@ -213,32 +213,34 @@ function clock(now: number, timeZone: string): string {
   return `at="${at.toISOString()}" tz="${timeZone}" local="${localDateTime(at, timeZone)}"`;
 }
 
-/** The PM's digest for its project; `timeZone` is the user's IANA timezone. */
+/** Said to the PM of a project that was started in the Den until its factory is on. */
+const SETTING_UP =
+  "The user started this project in the Den, a view where they see only their conversation with you: nobody else sets it up. Its folder is there, and nothing is in it yet. Take them from what it should be to its first change yourself, as factory_guide `setup` describes (from its step 2 on), one question at a time.";
+
+/**
+ * The PM's digest for its project; `timeZone` is the user's IANA timezone. `isNew`: it was started
+ * in the Den and is still being set up.
+ */
 export function renderProjectDigest(
   s: ProjectStatus,
   now = Date.now(),
   timeZone = machineTimezone(),
+  isNew = false,
 ): string {
   return block(
     `<codeden_status project=${quote(neutralizeTags(s.project.name))} mode="${s.project.mode}" ${clock(now, timeZone)}>`,
     "</codeden_status>",
-    projectLines(s, now),
+    [...(isNew ? [SETTING_UP] : []), ...projectLines(s, now)],
   );
 }
 
-/** The orchestrator's digest: every project rolled up. `shown`: the one the person looks at. */
+/** The orchestrator's digest: every project rolled up. */
 export function renderOverviewDigest(
   o: Overview,
   now = Date.now(),
   timeZone = machineTimezone(),
-  shown: string | null = null,
 ): string {
   const lines: string[] = [];
-  const open = o.projects.find((p) => p.project.id === shown)?.project;
-  if (open)
-    lines.push(
-      `The user has ${quote(neutralizeTags(open.name))} (${open.id}) open: what they ask without naming another project, or a new one, is about it.`,
-    );
   if (o.projects.length === 0) lines.push("No projects yet.");
   for (const p of o.projects) {
     lines.push(`## ${p.project.name} (${p.project.id})`);

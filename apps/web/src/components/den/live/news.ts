@@ -17,7 +17,7 @@ import {
 } from "./sayings";
 
 /** What the news is made from, besides the state. */
-type Heard = Pick<LiveData, "elsewhere" | "isStuck">;
+export type Heard = Pick<LiveData, "elsewhere"> & { isStuck: boolean };
 
 /**
  * Stopping the agents takes some seconds, and up to this long when one has to be ended by force.
@@ -44,12 +44,12 @@ export class News {
     private readonly talk: Conversation,
     private readonly state: DenState,
     private readonly now: () => number,
-    /** Every factory, whichever is shown: a pause is told of wherever it is. */
+    /** The factories of the room. */
     private readonly everyone: () => readonly DenProject[],
   ) {}
 
-  /** The first words of a visit: how everything stands. */
-  open({ elsewhere, isStuck }: Heard): void {
+  /** The first words of a visit, or at the factory somebody went to: how everything stands. */
+  open({ elsewhere, isStuck }: Heard, opener?: string): void {
     const { projects } = this.state;
     const paused = pausedOf(this.everyone());
     const running = stillRunningIn(projects);
@@ -58,7 +58,7 @@ export class News {
     const stop = isStuck ? exceptLine(running) : only(toGoLine(running));
     this.talk.point(
       together(
-        running.length > 0 ? stop : only(statusLine(this.state, isMore)),
+        running.length > 0 ? stop : only(statusLine(this.state, isMore, opener)),
         ...paused.map((p) => pausedLine(p)),
         ...(isMore ? [elsewhereLine(elsewhere)] : []),
       ),
@@ -67,7 +67,10 @@ export class News {
     this.elsewhere = new Set(elsewhere.map((i) => i.id));
   }
 
-  /** What is new since then. Never on top of a question that is open. */
+  /**
+   * What is new since then. Never on top of a question that is open, or of an answer that is on its
+   * way or being read: whoever calls this sees to that, and what isn't told stays new.
+   */
   tell({ elsewhere, isStuck }: Heard): void {
     if (this.talk.asking("need") || this.talk.asking("stop")) return;
     this.tellRunning(isStuck);

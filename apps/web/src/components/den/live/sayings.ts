@@ -64,29 +64,34 @@ export function pausedLine(paused: Paused, is = "is"): Said {
       factoryPage(id),
     );
   return leading(
-    `${name} ${is} paused: ${reason.replace(/[.\s]+$/, "")}. You can resume it on its page in the full app.`,
+    `${name} ${is} paused: ${reason.replace(/[.\s]+$/, "")}. You can resume it on its page.`,
     "its page",
     factoryPage(id),
   );
 }
 
-/** What only the full app asks about, and the way there. */
+/** What the person's own sessions ask, which the Den only tells of, and the way there. */
 export function elsewhereLine(waiting: readonly InboxItem[]): Said {
   const [first] = waiting;
   const one = waiting.length === 1 ? first : undefined;
+  const place = one?.sessionId ? "one of your own sessions" : "your inbox";
   const words = one
-    ? `${one.kind === "approval" ? "An approval" : "A question"} waits for you in the full app.`
-    : `${plural(waiting.length, "thing waits", "things wait")} for you in the full app.`;
+    ? `${one.kind === "approval" ? "An approval" : "A question"} waits for you in ${place}.`
+    : `${plural(waiting.length, "thing waits", "things wait")} for you in ${place}.`;
   const sentence = `${words[0]?.toUpperCase()}${words.slice(1)}`;
-  const href = one?.sessionId ? `/sessions/${one.sessionId}` : "/inbox";
-  return leading(sentence, "the full app", href);
+  return leading(sentence, place, one?.sessionId ? `/sessions/${one.sessionId}` : "/inbox");
 }
 
 /**
  * How things stand, for an opening without a conversation from the last while. `isMoreElsewhere`:
- * something waits for the person that the Den doesn't ask about.
+ * something waits for the person that the Den doesn't ask about. It begins with a greeting, or with
+ * where they have just gone.
  */
-export function statusLine(state: DenState, isMoreElsewhere = false): string {
+export function statusLine(
+  state: DenState,
+  isMoreElsewhere = false,
+  opener = greeting(state.now),
+): string {
   const { merged, working, needsYou, queued } = state.today;
   const shipped =
     merged > 0
@@ -113,7 +118,7 @@ export function statusLine(state: DenState, isMoreElsewhere = false): string {
     ...(asked > 0 || pauses === 0 ? [waiting] : []),
   ]);
   const next = working === 0 && queued > 0 ? ` ${words(queued, true)} waiting to start.` : "";
-  return `${greeting(state.now)}. ${sentence[0]?.toUpperCase()}${sentence.slice(1)}.${next}`;
+  return `${opener}. ${sentence[0]?.toUpperCase()}${sentence.slice(1)}.${next}`;
 }
 
 function greeting(now: number): string {
@@ -148,7 +153,9 @@ export function stoppedLine(result: StopResult, one: OnlyOne | null = null): Sai
       "I can't reach CodeDen right now, so the factory may still be running. Try again once it is back.",
     );
   if (failed.length > 0)
-    return only(`${list(failed)} didn't stop. Try again, or use the kill switch in the full app.`);
+    return only(
+      `${list(failed)} didn't stop. Try again, or use the kill switch on its page: open the cog, then Its page.`,
+    );
   if (draining)
     return only(
       `Nothing new will start${one ? ` in ${one.name}` : ""}. I'll stop ${one ? "it " : ""}when the ${words(inFlight)} in flight ${inFlight === 1 ? "is" : "are"} done.${carryOn(one)}`,
@@ -224,7 +231,9 @@ export function resumedLine(result: ResumeResult): Said {
       "I can't reach CodeDen right now, so the factory may still be stopped. Try again once it is back.",
     );
   if (failed.length > 0)
-    return only(`${list(failed)} didn't start again. Try once more, or look in the full app.`);
+    return only(
+      `${list(failed)} didn't start again. Try once more, or look on its page: open the cog, then Its page.`,
+    );
   const again =
     running.length > 0
       ? [only(`${list(running)} ${running.length === 1 ? "is" : "are"} running again.`)]
@@ -251,11 +260,9 @@ function clock(iso: string): string {
 }
 
 const PROVIDERS = "/settings/providers";
-const CHAT = "/orchestrator";
-
-/** Why the orchestrator didn't answer, and what helps. */
-export function failedLine(error: ErrorInfo | null): Said {
-  const failed = "The orchestrator couldn't answer";
+/** Why whoever they talk to didn't answer, and what helps. `chat`: the page of that conversation. */
+export function failedLine(error: ErrorInfo | null, partner: string, chat: string): Said {
+  const failed = `${partner.charAt(0).toUpperCase()}${partner.slice(1)} couldn't answer`;
   switch (error?.kind) {
     case "usage_limit": {
       // By the clock: this stays in the conversation, where "in an hour" would soon be wrong.
@@ -284,7 +291,7 @@ export function failedLine(error: ErrorInfo | null): Said {
       return leading(
         `${failed}: this conversation has become too long for its agent. Start a fresh one from the menu of its chat.`,
         "its chat",
-        CHAT,
+        chat,
       );
     case "transient":
       return {
@@ -299,7 +306,7 @@ export function failedLine(error: ErrorInfo | null): Said {
       return leading(
         `${failed}${why ? `. The reason it gave: ${why}` : ""}. Say that once more, or look at its chat.`,
         "its chat",
-        CHAT,
+        chat,
       );
     }
   }

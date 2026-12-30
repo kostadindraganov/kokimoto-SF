@@ -1,12 +1,12 @@
 import { type DenWorldId, isFactoryMode } from "@codeden/contracts";
-import { useRouter } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { PanelLoading, ReloadPrompt } from "@/components/common/lazy-component";
 import { Arrival } from "@/components/den/arrival";
 import { DenControls } from "@/components/den/den-controls";
+import { DenUpdate } from "@/components/den/den-update";
 import { NoFactory, NotLoaded } from "@/components/den/empty";
 import { useLiveEngine } from "@/components/den/live/use-live-engine";
-import type { WorldSetting } from "@/components/den/model/engine";
+import type { World, WorldSetting } from "@/components/den/model/engine";
 import { troubleText } from "@/components/den/model/trouble";
 import { usePointing } from "@/components/den/pointing";
 import { ProjectMenu } from "@/components/den/project-menu";
@@ -17,37 +17,66 @@ import { useTutorial, useTutorialData } from "@/components/den/tutorial/use-tuto
 import { useDenAttention } from "@/components/den/use-den-attention";
 import { useFactoryShown } from "@/components/den/use-factory-shown";
 import { useWorld } from "@/components/den/use-world";
+import { WaitingElsewhere } from "@/components/den/waiting-elsewhere";
 import type { LessonEnd } from "@/components/den/welcome/lesson";
 import { useIntroduction } from "@/components/den/welcome/use-introduction";
+import { type DenWindowState, useDenWindow } from "@/components/den/window/use-window";
 import { WorkList } from "@/components/den/work-list";
 import { WorldStage } from "@/components/den/world-stage";
-import { AgentDefaultsDialog, DenIntroduction } from "@/components/on-demand";
+import { loadWorld } from "@/components/den/worlds/registry";
+import { AgentDefaultsDialog, DenIntroduction, DenWindow } from "@/components/on-demand";
 import { useClient } from "@/lib/api";
 import { useDen } from "@/lib/den";
-import { enteredDen, leftDen, pageLeft, rememberHomeView } from "@/lib/home-view";
+import { enteredDen, pageLeft, rememberHomeView } from "@/lib/home-view";
 import { usePrefersReducedMotion } from "@/lib/motion";
 import { useSnapshot } from "@/lib/queries";
 import { matchesCombo, shortcut } from "@/lib/shortcuts";
 import { useComposerBounds } from "@/lib/toast-placement";
 import { useResolvedTheme } from "@/stores/theme";
 
-/**
- * The Den (§13): every factory project, or the one that is chosen, full screen, around the
- * orchestrator's chat. The
- * chosen world draws it; this page gives it the data, the one settings cog and a way out, and
- * steps in when a world can't run here.
- */
+/** The Den, and the window that everything it opens is shown in: nothing in it leads out. */
 export function DenPage() {
+  const denWindow = useDenWindow();
+  const world = useRef<World | null>(null);
+  return (
+    <>
+      <Den denWindow={denWindow} world={world} />
+      <DenWindow window={denWindow} onClosed={() => world.current?.focus()} />
+    </>
+  );
+}
+
+/**
+ * The Den (§13): one project with its project manager, or all factories with the orchestrator, full
+ * screen. The chosen world draws it; this page gives it the data, the one settings cog and a way
+ * out, and steps in when a world can't run here.
+ */
+function Den({
+  denWindow,
+  world: onScreen,
+}: {
+  denWindow: DenWindowState;
+  /** The world on screen, once it is there. */
+  world: React.RefObject<World | null>;
+}) {
+  const { openPath, openPage, leaveFor } = denWindow;
   const client = useClient();
-  const router = useRouter();
   const { data: app } = useSnapshot();
   const { data: tutorial } = useTutorialData();
   const den = useDen();
-  const { scope, show, place } = useFactoryShown(den.data, tutorial?.status === "active");
+  const isGuided = tutorial?.status === "active";
+  const { room, places, show, startNew, leaveNew, place } = useFactoryShown(
+    den.data,
+    app,
+    isGuided,
+  );
   const { engine, ready, error, factories, snapshot } = useLiveEngine({
     den,
-    scope,
+    room,
     show,
+    startNew,
+    leaveNew,
+    open: openPage,
   });
   const theme = useResolvedTheme();
   const reduced = usePrefersReducedMotion();
@@ -65,21 +94,11 @@ export function DenPage() {
   const shown = useWorld(settings?.den.world, saveWorld);
   const { world, instead, outdated, choose, onFailed } = shown;
 
-  /** The same conversation as when it is typed: the orchestrator asks what it needs to know. */
-  const newProject = () => {
-    engine.send("I want to start a new project.", "orchestrator").catch((reason: unknown) => {
-      engine.note(troubleText("I couldn't start that.", reason));
-    });
-  };
   const openFullApp = () => {
     if (introduction.on) introduction.end();
-    openPage(pageLeft());
+    leaveFor(pageLeft());
   };
-  const openPage = (path: string) => {
-    leftDen();
-    router.history.push(path);
-  };
-  useDenAttention(openPage);
+  useDenAttention(openPath, show);
   const leave = useEffectEvent(openFullApp);
   const guide = useTutorial(engine, {
     openFullApp,
@@ -94,6 +113,12 @@ export function DenPage() {
     // Switched in the panel, as asked: what comes of it is said and seen beside it.
     if (stepBefore === "dark") setPanelOpen(false);
   }
+
+  // The panel would stand over what was opened from it.
+  const isWindowOpen = denWindow.opened.length > 0;
+  useEffect(() => {
+    if (isWindowOpen) setPanelOpen(false);
+  }, [isWindowOpen]);
 
   useEffect(enteredDen, []);
   useEffect(() => {
@@ -115,11 +140,15 @@ export function DenPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Its code is there by the time everything else is.
+  useEffect(() => void loadWorld(world).catch(() => {}), [world]);
+
   // Why it isn't the chosen world, said once in the conversation that is on screen. The
   // introduction says it in its own.
   const why = instead?.why ?? null;
   const told = useRef<string | null>(null);
-  const isOpen = ready && guide.ready && !introduction.on && (factories !== 0 || guide.isHere);
+  const hasWorld = factories !== 0 || guide.isHere || room.isNew || room.projectId !== null;
+  const isOpen = ready && guide.ready && !introduction.on && hasWorld;
   useEffect(() => {
     if (why === null) told.current = null;
     if (why === null || !isOpen || told.current === why) return;
@@ -168,9 +197,14 @@ export function DenPage() {
       </div>
     );
   }
-  // The tutorial builds the first factory right here.
-  if (factories === 0 && !guide.isHere)
-    return <NoFactory onLeave={openFullApp} onTutorial={startTutorial} />;
+  // The tutorial and a new project build the first factory right here.
+  if (!hasWorld)
+    return (
+      <>
+        <NoFactory onLeave={openFullApp} onNew={startNew} onTutorial={startTutorial} />
+        <DenUpdate />
+      </>
+    );
   if (!ready && error) return <NotLoaded error={error} onLeave={openFullApp} />;
   return (
     <div className="fixed inset-0 overflow-hidden bg-background text-foreground" data-testid="den">
@@ -188,17 +222,23 @@ export function DenPage() {
             keepControls={guide.pointed !== null || menuOpen}
             onSettings={setWorldSettings}
             openFullApp={openFullApp}
-            openPage={openPage}
+            openPage={openPath}
             onFailed={onFailed}
+            onMounted={(world) => {
+              onScreen.current = world;
+            }}
           />
           <WorkList engine={engine} />
+          {!guide.isHere && <WaitingElsewhere engine={engine} onShow={show} />}
           {snapshot && !guide.isHere && (
             <ProjectMenu
               into={controls}
               snapshot={snapshot}
-              projectId={scope}
+              places={places}
+              room={room}
+              engine={engine}
               onShow={show}
-              onNew={newProject}
+              onNew={startNew}
               onOpenChange={setMenuOpen}
             />
           )}
@@ -216,8 +256,11 @@ export function DenPage() {
               introduction.replay();
             }}
             closePanel={() => setPanelOpen(false)}
-            factory={scope}
+            factory={
+              snapshot?.projects.some((p) => p.id === room.projectId) ? room.projectId : null
+            }
           />
+          <DenUpdate />
           <Arrival place={place} reduced={reduced} />
           {guide.tutorial && (
             <Shelf tutorial={guide.tutorial} onTrouble={(text) => engine.note(text)} />
